@@ -1,0 +1,46 @@
+name: Deploy to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  PROJECT_ID: ml-cloud-api
+  REGION: asia-south1
+  SERVICE: ml-cloud-api
+  IMAGE: asia-south1-docker.pkg.dev/ml-cloud-api/ml-cloud-api/ml-cloud-api
+
+permissions:
+  contents: read
+  id-token: write # lets the job request GitHub's identity token
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/558288749116/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-deployer@ml-cloud-api.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Let Docker push to Artifact Registry
+        run: gcloud auth configure-docker asia-south1-docker.pkg.dev --quiet
+
+      - name: Build and push image
+        run: |
+          docker build -t $IMAGE:${{ github.sha }} .
+          docker push $IMAGE:${{ github.sha }}
+
+      - name: Deploy to Cloud Run
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.SERVICE }}
+          region: ${{ env.REGION }}
+          image: ${{ env.IMAGE }}:${{ github.sha }}
+          flags: --port=8000 --memory=1Gi --max-instances=2
